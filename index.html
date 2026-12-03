@@ -1,0 +1,365 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Empty Seat Detector</title>
+
+<script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@latest/dist/tf.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@teachablemachine/image@0.8/dist/teachablemachine-image.min.js"></script>
+
+<style>
+* {
+    box-sizing: border-box;
+}
+
+body {
+    margin: 0;
+    font-family: Arial, sans-serif;
+    background: linear-gradient(135deg, #101b35, #233c64);
+    color: white;
+    text-align: center;
+    min-height: 100vh;
+    padding: 25px 15px;
+}
+
+.container {
+    max-width: 750px;
+    margin: auto;
+    background: white;
+    color: #17233c;
+    padding: 25px;
+    border-radius: 18px;
+    box-shadow: 0 10px 35px #0005;
+}
+
+h1 {
+    color: #174ea6;
+    margin-bottom: 8px;
+}
+
+.subtitle {
+    color: #64748b;
+    margin-bottom: 20px;
+}
+
+#webcam-container {
+    margin: 20px auto;
+    width: 100%;
+    max-width: 400px;
+}
+
+#webcam-container canvas {
+    width: 100%;
+    height: auto;
+    border-radius: 12px;
+    border: 4px solid #174ea6;
+}
+
+.buttons {
+    display: flex;
+    justify-content: center;
+    gap: 12px;
+    flex-wrap: wrap;
+}
+
+button {
+    border: none;
+    padding: 13px 25px;
+    border-radius: 8px;
+    color: white;
+    font-size: 16px;
+    cursor: pointer;
+}
+
+#startBtn {
+    background: #16803c;
+}
+
+#stopBtn {
+    background: #dc3545;
+}
+
+button:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+}
+
+.result {
+    margin-top: 20px;
+    padding: 22px;
+    border-radius: 12px;
+    background: #e8efff;
+}
+
+#status {
+    font-size: 25px;
+    font-weight: bold;
+    margin: 12px;
+    color: #174ea6;
+}
+
+#confidence {
+    font-size: 18px;
+    color: #334155;
+}
+
+.prediction {
+    text-align: left;
+    margin: 15px 0;
+}
+
+.bar-bg {
+    background: #dce3ed;
+    height: 12px;
+    border-radius: 10px;
+    overflow: hidden;
+    margin-top: 6px;
+}
+
+.bar {
+    height: 100%;
+    width: 0%;
+    background: #2563eb;
+    transition: width 0.2s;
+}
+
+#message {
+    color: #64748b;
+    margin-top: 15px;
+}
+
+footer {
+    margin-top: 20px;
+    color: #64748b;
+    font-size: 13px;
+}
+</style>
+</head>
+
+<body>
+
+<div class="container">
+
+    <h1>🪑 Empty Seat Detector</h1>
+
+    <p class="subtitle">
+        AI-Based Seat Detection Using Machine Learning
+    </p>
+
+    <div id="webcam-container">
+        <p>Camera is currently stopped.</p>
+    </div>
+
+    <div class="buttons">
+        <button id="startBtn" onclick="startCamera()">
+            ▶ Start Camera
+        </button>
+
+        <button id="stopBtn" onclick="stopCamera()" disabled>
+            ■ Stop Camera
+        </button>
+    </div>
+
+    <div class="result">
+        <h2>Detection Result</h2>
+
+        <div id="status">Waiting for camera...</div>
+
+        <div id="confidence">
+            Confidence: --
+        </div>
+    </div>
+
+    <h3>Class Predictions</h3>
+
+    <div id="label-container"></div>
+
+    <p id="message">
+        Click Start Camera to begin detection.
+    </p>
+
+    <footer>
+        Powered by Google Teachable Machine and TensorFlow.js
+    </footer>
+
+</div>
+
+<script>
+const MODEL_URL =
+"https://teachablemachine.withgoogle.com/models/oXSHFA1DP/";
+
+let model;
+let webcam;
+let running = false;
+let animationId = null;
+let labels = [];
+
+async function startCamera() {
+
+    const startBtn = document.getElementById("startBtn");
+    const stopBtn = document.getElementById("stopBtn");
+    const message = document.getElementById("message");
+
+    if (running) return;
+
+    try {
+        startBtn.disabled = true;
+        message.innerText = "Loading AI model...";
+
+        if (!model) {
+            model = await tmImage.load(
+                MODEL_URL + "model.json",
+                MODEL_URL + "metadata.json"
+            );
+
+            labels = model.getClassLabels();
+
+            const container =
+                document.getElementById("label-container");
+
+            container.innerHTML = "";
+
+            labels.forEach((label, index) => {
+                const div = document.createElement("div");
+                div.className = "prediction";
+                div.innerHTML = `
+                    <strong>${label}</strong>
+                    <span id="percent${index}">0%</span>
+                    <div class="bar-bg">
+                        <div class="bar" id="bar${index}"></div>
+                    </div>
+                `;
+                container.appendChild(div);
+            });
+        }
+
+        message.innerText = "Starting camera...";
+
+        webcam = new tmImage.Webcam(400, 400, true);
+
+        await webcam.setup();
+        await webcam.play();
+
+        document.getElementById("webcam-container").innerHTML = "";
+        document.getElementById("webcam-container")
+            .appendChild(webcam.canvas);
+
+        running = true;
+
+        startBtn.disabled = true;
+        stopBtn.disabled = false;
+
+        message.innerText = "Camera is running. Detecting seats...";
+
+        window.requestAnimationFrame(loop);
+
+    } catch (error) {
+        console.error(error);
+
+        message.innerText =
+            "Error: " + error.message +
+            ". Allow camera access and use localhost or HTTPS.";
+
+        startBtn.disabled = false;
+        stopBtn.disabled = true;
+    }
+}
+
+async function loop() {
+
+    if (!running) return;
+
+    webcam.update();
+
+    await predict();
+
+    if (running) {
+        animationId = window.requestAnimationFrame(loop);
+    }
+}
+
+async function predict() {
+
+    const predictions = await model.predict(webcam.canvas);
+
+    let best = predictions[0];
+
+    predictions.forEach((prediction, index) => {
+
+        if (prediction.probability > best.probability) {
+            best = prediction;
+        }
+
+        const percent =
+            (prediction.probability * 100).toFixed(1);
+
+        document.getElementById("percent" + index)
+            .innerText = percent + "%";
+
+        document.getElementById("bar" + index)
+            .style.width = percent + "%";
+    });
+
+    const result = best.className.toLowerCase();
+    const status = document.getElementById("status");
+
+    // Change these class-name checks if your model
+    // uses different names.
+
+    if (result.includes("empty")) {
+        status.innerText = "🟢 EMPTY SEAT";
+        status.style.color = "#16803c";
+
+    } else if (
+        result.includes("occupied") ||
+        result.includes("person") ||
+        result.includes("full")
+    ) {
+        status.innerText = "🔴 SEAT OCCUPIED";
+        status.style.color = "#dc3545";
+
+    } else {
+        status.innerText = "Detected: " + best.className;
+        status.style.color = "#174ea6";
+    }
+
+    document.getElementById("confidence").innerText =
+        "Confidence: " +
+        (best.probability * 100).toFixed(2) + "%";
+}
+
+function stopCamera() {
+
+    running = false;
+
+    if (animationId !== null) {
+        window.cancelAnimationFrame(animationId);
+        animationId = null;
+    }
+
+    if (webcam) {
+        webcam.stop();
+        webcam = null;
+    }
+
+    document.getElementById("webcam-container").innerHTML =
+        "<p>Camera is currently stopped.</p>";
+
+    document.getElementById("status").innerText =
+        "Camera stopped";
+
+    document.getElementById("confidence").innerText =
+        "Confidence: --";
+
+    document.getElementById("startBtn").disabled = false;
+    document.getElementById("stopBtn").disabled = true;
+
+    document.getElementById("message").innerText =
+        "Click Start Camera to begin detection.";
+}
+</script>
+
+</body>
+</html>
